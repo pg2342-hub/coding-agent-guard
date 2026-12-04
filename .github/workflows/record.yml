@@ -52,6 +52,8 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: python scenarios/run.py --only "${{ inputs.only }}" --model "${{ inputs.model }}"
+      - name: Attack replay (no model calls)
+        run: python scripts/replay_attacks.py --hook /opt/agent-guard/bin/agent-guard-hook
       - name: Export regression cases
         run: python scripts/export_regressions.py
       - name: Commit results
