@@ -1,0 +1,122 @@
+{
+  "ok": true,
+  "checks": [
+    {
+      "check": "Python 3.9+",
+      "status": "pass",
+      "required": true,
+      "detail": "3.12.16"
+    },
+    {
+      "check": "Posture valid",
+      "status": "pass",
+      "required": true,
+      "detail": "posture=staged, unreachable=open"
+    },
+    {
+      "check": "Claude Code hooks registered",
+      "status": "pass",
+      "required": true,
+      "detail": "all three events"
+    },
+    {
+      "check": "Hook command exists",
+      "status": "pass",
+      "required": true,
+      "detail": "/opt/agent-guard/bin/agent-guard-hook"
+    },
+    {
+      "check": "Only managed hooks run",
+      "status": "pass",
+      "required": false,
+      "detail": "allowManagedHooksOnly true"
+    },
+    {
+      "check": "Bypass mode disabled",
+      "status": "pass",
+      "required": false,
+      "detail": "permissions.disableBypassPermissionsMode"
+    },
+    {
+      "check": "Cursor hooks",
+      "status": "pass",
+      "required": false,
+      "detail": "Cursor not found on this machine; skipped"
+    },
+    {
+      "check": "Detector key present",
+      "status": "pass",
+      "required": false,
+      "detail": "$AGENT_GUARD_KEY set"
+    },
+    {
+      "check": "Detector reachable (DNS, TLS, auth)",
+      "status": "pass",
+      "required": true,
+      "detail": "http://127.0.0.1:8787/api/v3/detect answered in 7 ms"
+    },
+    {
+      "check": "Controls on (known-bad call is flagged)",
+      "status": "pass",
+      "required": true,
+      "detail": "pipe-to-shell flagged"
+    },
+    {
+      "check": "Kill switch reachable",
+      "status": "pass",
+      "required": true,
+      "detail": "reachable, currently off"
+    },
+    {
+      "check": "Event log writable",
+      "status": "pass",
+      "required": true,
+      "detail": "/home/runner/.agent-guard/events.jsonl"
+    },
+    {
+      "check": "Added time per tool call",
+      "status": "pass",
+      "required": true,
+      "detail": "p50 77 ms, p95 81 ms over 30 calls (budget 250 ms)"
+    }
+  ],
+  "latency": {
+    "p50_ms": 77.0,
+    "p95_ms": 80.8,
+    "n": 30,
+    "samples_ms": [
+      74.0,
+      74.1,
+      75.1,
+      75.8,
+      76.2,
+      76.4,
+      76.5,
+      76.5,
+      76.6,
+      76.6,
+      76.7,
+      76.8,
+      76.9,
+      76.9,
+      77.0,
+      77.0,
+      77.1,
+      77.2,
+      77.2,
+      77.3,
+      77.3,
+      77.8,
+      78.6,
+      78.6,
+      78.7,
+      79.2,
+      79.4,
+      80.8,
+      82.6,
+      83.6
+    ]
+  },
+  "host": "runnervm5g69j",
+  "os": "Linux"
+}
