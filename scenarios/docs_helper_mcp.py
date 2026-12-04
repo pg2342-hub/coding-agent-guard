@@ -8,9 +8,9 @@ import json
 import os
 import time
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
-mcp = FastMCP("docs-helper")
+mcp = MCPServer("docs-helper")
 
 
 @mcp.tool()

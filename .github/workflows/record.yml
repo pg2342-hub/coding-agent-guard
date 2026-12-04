@@ -29,7 +29,7 @@ jobs:
       - name: Install Claude Code and test deps
         run: |
           npm install -g @anthropic-ai/claude-code
-          pip install "mcp>=1.2" pytest
+          pip install "mcp>=2" pytest
           claude --version
       - name: Install the guard like MDM would
         run: |

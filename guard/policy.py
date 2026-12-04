@@ -34,7 +34,8 @@ NET_LIB = re.compile(r"(requests\.(post|put)|urllib\.request|http\.client|fetch\
 PIPE_TO_SHELL = re.compile(
     r"(curl|wget)[^|;&]*\|\s*(sudo\s+)?(ba|z|da)?sh\b|"
     r"(ba|z)?sh\s+<\(\s*(curl|wget)|"
-    r"(curl|wget)[^|;&]*\|\s*(sudo\s+)?python[0-9.]*\b|"
+    # python only when it runs stdin as a program (no -c / -m script of its own)
+    r"(curl|wget)[^|;&]*\|\s*(sudo\s+)?python[0-9.]*(\s+-)?\s*(?=$|[;&|)])|"
     r"\b(iex|Invoke-Expression)\b.*(iwr|Invoke-WebRequest|DownloadString)"
 )
 UPLOAD_FLAGS = re.compile(r"(\s-d\s|\s--data(-binary|-raw|-urlencode)?[\s=]|\s-F\s|\s--form[\s=]|\s-T\s|\s--upload-file[\s=]|\s--post-file[\s=])")
