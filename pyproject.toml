@@ -12,3 +12,6 @@ select = ["E", "F", "W", "I", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/build_demo.py" = ["E501"]
