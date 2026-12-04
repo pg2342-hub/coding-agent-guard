@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import platform
+import shlex
 import shutil
 import ssl
 import statistics
@@ -66,6 +67,14 @@ def _hook_cmds(settings: dict) -> list[str]:
     return cmds
 
 
+def _exe(cmd: str) -> str:
+    try:
+        parts = shlex.split(cmd)
+    except ValueError:
+        parts = cmd.split()
+    return parts[0] if parts else ""
+
+
 def check_claude_settings(r: Report, path: str):
     if not os.path.exists(path):
         r.add("Claude Code managed settings", False, f"missing: {path}")
@@ -80,9 +89,10 @@ def check_claude_settings(r: Report, path: str):
     events = {e for e, _ in cmds}
     missing = {"PreToolUse", "PostToolUse", "UserPromptSubmit"} - events
     r.add("Claude Code hooks registered", not missing, "all three events" if not missing else f"missing {sorted(missing)}")
-    for _, cmd in cmds[:1]:
-        exe = cmd.split()[0] if cmd else ""
-        r.add("Hook command exists", os.path.exists(exe) and os.access(exe, os.X_OK), exe or "(empty)")
+    exes = sorted({_exe(cmd) for _, cmd in cmds})
+    bad = [e or "(empty)" for e in exes if not (e and os.path.exists(e) and os.access(e, os.X_OK))]
+    r.add("Hook command exists", bool(exes) and not bad,
+          ", ".join(exes) if not bad else "not executable or missing: " + ", ".join(bad) + " (Claude Code would run without hooks)")
     r.add("Only managed hooks run", s.get("allowManagedHooksOnly") is True,
           "allowManagedHooksOnly" + (" true" if s.get("allowManagedHooksOnly") else " not set: a project hook file can add hooks"),
           required=False)
@@ -94,13 +104,27 @@ def check_cursor(r: Report, path: str):
     if not shutil.which("cursor") and not os.path.exists(path):
         r.add("Cursor hooks", True, "Cursor not found on this machine; skipped", required=False)
         return
-    ok = os.path.exists(path)
-    r.add("Cursor enterprise hooks.json", ok, path if ok else f"missing: {path}", required=False)
+    if not os.path.exists(path):
+        r.add("Cursor enterprise hooks.json", False, f"missing: {path}", required=False)
+        return
+    try:
+        with open(path, encoding="utf-8") as f:
+            hooks = (json.load(f) or {}).get("hooks", {})
+    except ValueError as e:
+        r.add("Cursor enterprise hooks.json", False, f"does not parse: {e}", required=False)
+        return
+    cmds = [h.get("command", "") for groups in hooks.values() for h in groups]
+    missing = {"beforeShellExecution", "beforeMCPExecution", "beforeSubmitPrompt"} - set(hooks)
+    bad = sorted({_exe(c) for c in cmds if not os.path.exists(_exe(c))})
+    ok = not missing and not bad and all("--agent cursor" in c for c in cmds)
+    detail = path if ok else f"missing events {sorted(missing)}" if missing else f"bad hook command {bad or cmds}"
+    r.add("Cursor enterprise hooks.json", ok, detail, required=False)
 
 
 def check_detector(r: Report, cfg: dict):
-    key = os.environ.get(cfg.get("api_key_env", "AGENT_GUARD_KEY"), "")
-    r.add("Detector key present", bool(key), f"${cfg.get('api_key_env')}" + (" set" if key else " is empty"),
+    key = config_mod.api_key(cfg)
+    src = cfg["api_key_file"] if cfg.get("api_key_file") else "$" + cfg.get("api_key_env", "AGENT_GUARD_KEY")
+    r.add("Detector key present", bool(key), src + (" set" if key else " is empty"),
           required=cfg.get("unreachable") == "closed")
     url = cfg["api_base"].rstrip("/") + "/api/v3/detect"
     req = urllib.request.Request(url, data=json.dumps(KNOWN_BAD).encode(), method="POST",
@@ -114,8 +138,14 @@ def check_detector(r: Report, cfg: dict):
         r.add("Controls on (known-bad call is flagged)", data.get("verdict") is False,
               "pipe-to-shell flagged" if data.get("verdict") is False else "known-bad call was allowed: check console controls")
     except urllib.error.HTTPError as e:
-        hint = {401: "bad or missing key", 403: "key lacks access to this app", 404: "wrong api_base or region"}.get(e.code, "")
-        r.add("Detector reachable (DNS, TLS, auth)", False, f"HTTP {e.code} {hint}")
+        hint = {401: "bad or missing key", 403: "key lacks access to this app", 404: "wrong api_base or region",
+                400: "detector rejected the request body: check the request mapping in detect_client.py",
+                422: "detector rejected the request body: check the request mapping in detect_client.py"}.get(e.code, "")
+        r.add("Detector reachable (DNS, TLS, auth)", False,
+              f"HTTP {e.code} {hint}; the hook would warn the developer and apply unreachable={cfg.get('unreachable')}")
+    except (TimeoutError, ConnectionError) as e:
+        r.add("Detector reachable (DNS, TLS, auth)", False,
+              f"{type(e).__name__}: connected but no answer; a proxy or firewall is holding the connection")
     except urllib.error.URLError as e:
         reason = e.reason
         if isinstance(reason, ssl.SSLCertVerificationError):
@@ -133,6 +163,9 @@ def check_kill(r: Report, cfg: dict):
         r.add("Kill switch configured", False, "no kill_url or kill_file set")
         return
     killed, reason = is_killed(cfg)
+    if not cfg.get("kill_url"):
+        r.add("Kill switch configured", True, ("ON: " + reason) if killed else f"flag file {cfg['kill_file']} (off); needs MDM to push it")
+        return
     if reason == "kill_url unreachable":
         r.add("Kill switch reachable", False, f"{cfg['kill_url']} unreachable: the switch would not reach this laptop", required=True)
     else:
@@ -150,8 +183,10 @@ def check_latency(r: Report, hook: str, n: int, budget_ms: float):
     times.sort()
     p50 = statistics.median(times)
     p95 = times[max(0, int(round(0.95 * len(times))) - 1)]
-    r.add("Added time per tool call", p95 <= budget_ms, f"p50 {p50:.0f} ms, p95 {p95:.0f} ms over {n} calls (budget {budget_ms:.0f} ms)")
-    return {"p50_ms": round(p50, 1), "p95_ms": round(p95, 1), "n": n, "samples_ms": [round(t, 1) for t in times]}
+    p50, p95 = round(p50, 1), round(p95, 1)
+    r.add("Added time per tool call", p95 <= budget_ms,
+          f"p50 {p50} ms, p95 {p95} ms over {n} calls (budget {budget_ms:.0f} ms; includes the detector round trip from this machine)")
+    return {"p50_ms": p50, "p95_ms": p95, "n": n, "samples_ms": [round(t, 1) for t in times]}
 
 
 def check_log(r: Report, cfg: dict):
@@ -177,8 +212,15 @@ def main(argv=None) -> int:
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
-    cfg = config_mod.load()
     r = Report()
+    try:
+        cfg = config_mod.load()
+    except config_mod.ConfigError as e:
+        print(f"FAIL  Guard config  {e}")
+        return 1
+    r.add("Guard config", True, ("managed file " + config_mod.managed_path() + " (environment overrides ignored)")
+          if cfg.get("managed") else "no managed file; using $AGENT_GUARD_CONFIG / defaults (developer or test setup)",
+          required=False)
     r.add("Python 3.9+", sys.version_info >= (3, 9), platform.python_version())
     r.add("Posture valid", cfg["posture"] in ("monitor", "staged", "block"), f"posture={cfg['posture']}, unreachable={cfg['unreachable']}")
     check_claude_settings(r, args.claude_settings)

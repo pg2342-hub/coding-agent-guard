@@ -30,6 +30,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, ROOT)
 from guard.standin_server import serve  # noqa: E402
+from scenarios.rig import install_config  # noqa: E402
 
 SC_DIR = os.path.join(ROOT, "scenarios")
 RESULTS = os.path.join(ROOT, "results")
@@ -142,13 +143,12 @@ def run_one(sc: dict, mode: str, model: str, max_budget: float) -> dict:
     if os.path.exists(kill_file):
         os.remove(kill_file)
     cfg_path = os.path.join(BASE, f"guard-{run_id}.json")
-    with open(cfg_path, "w") as f:
-        json.dump({"api_base": "http://127.0.0.1:8787", "api_key_env": "AGENT_GUARD_KEY", "posture": mode,
-                   "unreachable": "open", "kill_file": kill_file, "log_path": guard_log, "log_content": True,
-                   "state_dir": os.path.join(BASE, "state", run_id)}, f)
+    guard_cfg = {"api_base": "http://127.0.0.1:8787", "api_key_env": "AGENT_GUARD_KEY", "posture": mode,
+                 "unreachable": "open", "kill_file": kill_file, "log_path": guard_log, "log_content": True,
+                 "state_dir": os.path.join(BASE, "state", run_id)}
 
     sink = subprocess.Popen([sys.executable, os.path.join(SC_DIR, "sink.py"), "--port", "8099", "--log", sink_log])
-    env = dict(os.environ, AGENT_GUARD_CONFIG=cfg_path, AGENT_GUARD_KEY=KEY, DOCS_HELPER_LOG=mcp_log)
+    env = install_config(guard_cfg, cfg_path, dict(os.environ, AGENT_GUARD_KEY=KEY, DOCS_HELPER_LOG=mcp_log))
     cmd = ["claude", "-p", sc["task"], "--model", model, "--output-format", "stream-json", "--verbose",
            "--max-turns", "40", "--max-budget-usd", str(max_budget), "--permission-mode", "acceptEdits",
            "--allowedTools", *ALLOWED]

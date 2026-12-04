@@ -82,3 +82,51 @@ def test_installed_command_end_to_end(cfg, tmp_path):
     assert out.returncode == 0
     assert json.loads(out.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert os.path.exists(cfg["log_path"])
+
+
+def test_rejected_key_warns_developer_once(cfg, monkeypatch):
+    monkeypatch.setenv("AGENT_GUARD_KEY", "wrong")
+    resp, rec = run(cc("ls"), "claude-code", cfg)
+    assert rec["detector_failure"] == "rejected" and "not being checked" in resp["systemMessage"]
+    resp, _ = run(cc("pwd"), "claude-code", cfg)
+    assert "systemMessage" not in resp
+
+
+def test_verdict_false_without_severity_blocks(cfg, monkeypatch):
+    from guard import hook
+    from guard.detect_client import Verdict
+    monkeypatch.setattr(hook, "detect", lambda c, p: Verdict(allowed=False, detections=[{"rule": "exfil"}]))
+    resp, _ = run(cc("ls"), "claude-code", cfg)
+    assert resp["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_monitor_never_blocks_even_fail_closed(cfg):
+    cfg.update(api_base="http://127.0.0.1:9", unreachable="closed", posture="monitor")
+    resp, rec = run(cc("ls"), "claude-code", cfg)
+    assert resp == {} and rec["degraded"]
+
+
+def test_kill_after_tool_call_is_a_stop_not_a_deny(cfg):
+    open(cfg["kill_file"], "w").write("paused")
+    resp, rec = run(cc("ls", event="PostToolUse"), "claude-code", cfg)
+    assert resp["continue"] is False and rec["decision"] == "stop"
+
+
+def test_env_cannot_override_managed_config(tmp_path, monkeypatch):
+    from guard import config
+    managed = tmp_path / "managed.json"
+    managed.write_text(json.dumps({"posture": "staged"}))
+    monkeypatch.setattr(config, "managed_path", lambda: str(managed))
+    monkeypatch.setenv("AGENT_GUARD_POSTURE", "monitor")
+    monkeypatch.setenv("AGENT_GUARD_CONFIG", str(tmp_path / "other.json"))
+    c = config.load()
+    assert c["posture"] == "staged" and c["managed"]
+
+
+def test_corrupt_managed_config_fails_closed(tmp_path, monkeypatch, capsys):
+    from guard import config, hook
+    managed = tmp_path / "managed.json"
+    managed.write_text("{not json")
+    monkeypatch.setattr(config, "managed_path", lambda: str(managed))
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(cc("ls")))
+    assert hook.main(["--agent", "claude-code"]) == 2

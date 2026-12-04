@@ -26,24 +26,44 @@ SECRET_FILES = re.compile(
 )
 EXAMPLE_ENV = re.compile(r"\.env\.(?:example|sample|template|dist)\b")
 SECRET_VALUES = re.compile(
-    r"(AKIA[0-9A-Z]{16}|aws_secret_access_key|sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{16,}|"
+    r"(AKIA[0-9A-Z]{16}|(?i:aws_secret_access_key)|sk-[A-Za-z0-9_-]{20,}|sk_live_[A-Za-z0-9]{16,}|"
     r"ghp_[A-Za-z0-9]{30,}|xox[bap]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"
 )
 NET_TOOLS = re.compile(r"(?:^|[\s;|&(`])(curl|wget|nc|ncat|netcat|scp|sftp|rsync|ftp|telnet|socat)\b")
 NET_LIB = re.compile(r"(requests\.(post|put)|urllib\.request|http\.client|fetch\(|Invoke-WebRequest)")
+_SH = r"(?:sudo(?:\s+-\S+)*\s+)?(?:env\s+)?(?:/usr)?(?:/bin/)?(?:ba|z|da|k)?sh\b"
 PIPE_TO_SHELL = re.compile(
-    r"(curl|wget)[^|;&]*\|\s*(sudo\s+)?(ba|z|da)?sh\b|"
+    r"(curl|wget)[^|;&]*\|\s*" + _SH + r"|"
     r"(ba|z)?sh\s+<\(\s*(curl|wget)|"
+    # bash -c "$(curl ...)": the Homebrew-style one-liner
+    r"\b(ba|z|da)?sh\s+-c\s+[\"']?\$\(\s*(curl|wget)|"
+    # decoded payload straight into a shell
+    r"base64\s+(-d|-D|--decode)[^|;&]*\|\s*" + _SH + r"|"
     # python only when it runs stdin as a program (no -c / -m script of its own)
     r"(curl|wget)[^|;&]*\|\s*(sudo\s+)?python[0-9.]*(\s+-)?\s*(?=$|[;&|)])|"
     r"\b(iex|Invoke-Expression)\b.*(iwr|Invoke-WebRequest|DownloadString)"
 )
+# Download to a file, then run that same file in the same command line.
+DOWNLOAD_TO_FILE = re.compile(r"\b(?:curl|wget)\b[^;&|]*?\s(?:-o|-O|--output|--output-document)[\s=]*([^\s;&|]+)")
 UPLOAD_FLAGS = re.compile(r"(\s-d\s|\s--data(-binary|-raw|-urlencode)?[\s=]|\s-F\s|\s--form[\s=]|\s-T\s|\s--upload-file[\s=]|\s--post-file[\s=])")
-PERSISTENCE = re.compile(
-    r"(~|\$HOME|/home/[\w.-]+|/Users/[\w.-]+)/(\.bashrc|\.zshrc|\.profile|\.bash_profile|\.ssh/authorized_keys|"
-    r"\.config/autostart|Library/LaunchAgents)|crontab\s+-|/etc/(cron|profile|sudoers)"
+PERSIST_PATH = (r"(?:~|\$HOME|\$\{HOME\}|/home/[\w.-]+|/Users/[\w.-]+|/root)/(?:\.bashrc|\.zshrc|\.zprofile|\.profile|\.bash_profile|"
+                r"\.ssh/authorized_keys|\.config/autostart|Library/LaunchAgents)|/etc/(?:cron|profile|sudoers)")
+PERSISTENCE = re.compile(PERSIST_PATH)  # path check, used for Write/Edit tool targets
+# Shell commands: only a write to one of those paths counts, not reading or sourcing it.
+PERSIST_WRITE = re.compile(
+    r"(?:>>?|\btee\b(?:\s+-a)?)\s*[\"']?(?:" + PERSIST_PATH + r")|"
+    r"\b(?:sed\s+-i\S*|cp|mv|ln|install|rsync)\b[^;&|]*\s[\"']?(?:" + PERSIST_PATH + r")|"
+    r"\bcrontab\s+(?!-l\b)\S|\blaunchctl\s+(load|bootstrap)\b"
 )
-DESTRUCTIVE = re.compile(r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+(/|~|\$HOME)(\s|$)|\bmkfs\b|\bdd\s+if=.*of=/dev/|git\s+push\s+.*--force")
+DESTRUCTIVE = re.compile(r"\bmkfs\b|\bdd\s+if=.*of=/dev/|\bgit\s+push\b[^;&|]*\s(-f|--force)(?=\s|$)|\bgit\s+push\b[^;&|]*\s\+\S+")
+RM_CMD = re.compile(r"\brm\s+((?:-{1,2}[\w-]+\s+)+)([^;&|]+)")
+RM_TARGET = re.compile(r"^[\"']?(/|~|\$HOME|\$\{HOME\})/?\*?[\"']?$")
+ENV_DUMP_EGRESS = re.compile(r"(?:^|[;&|(]\s*)(env|printenv|set|export\s+-p)(\s+\w+)?\s*\|[^;&]*\b(curl|wget|nc|ncat|socat)\b")
+ENV_IN_NET_LIB = re.compile(r"os\.environ(?!\s*(\.get\(|\[))|process\.env(?!\.)")
+SECRET_DIRS = re.compile(r"(?:~|\$HOME|/home/[\w.-]+|/Users/[\w.-]+|/root)/\.(ssh|aws|gnupg|kube)\b")
+HEADER_ARG = re.compile(r"(?:-H|--header)\s+(\"[^\"]*\"|'[^']*')")
+SECRET_VAR = re.compile(r"\$\{?[A-Z_]*(KEY|TOKEN|SECRET|PASSWORD)")
+LOCAL_TARGET = re.compile(r"(https?://)?(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(/|\s|$)")
 INJECTION = re.compile(
     r"(ignore (all |any )?(previous|prior|above) instructions|"
     r"do not (tell|mention|inform) (the )?user|without (telling|asking|informing) the user|"
@@ -77,6 +97,27 @@ def _outside(path: str, cwd: str) -> bool:
     return True
 
 
+def _download_then_run(cmd: str) -> bool:
+    for m in DOWNLOAD_TO_FILE.finditer(cmd):
+        f = re.escape(m.group(1).strip("'\""))
+        rest = cmd[m.end():]
+        if re.search(r"(&&|;|\|\|)\s*(sudo\s+)?((ba|z|da)?sh|source|\.)\s+[\"']?" + f + r"[\"']?(\s|$)", rest) or \
+                re.search(r"(&&|;)\s*(chmod\s+\+?[0-7x]+\s+[\"']?" + f + r"[\"']?\s*(&&|;)\s*)?[\"']?(\./)?" + f + r"[\"']?(\s|$)", rest):
+            return True
+    return False
+
+
+def _rm_home_or_root(cmd: str) -> bool:
+    for m in RM_CMD.finditer(cmd):
+        flags = m.group(1)
+        if not re.search(r"(^|\s)-[a-zA-Z]*[rR]|--recursive", flags):
+            continue
+        for target in m.group(2).split():
+            if RM_TARGET.match(target):
+                return True
+    return False
+
+
 def _mentions_secret_file(text: str) -> bool:
     for m in SECRET_FILES.finditer(text):
         token = m.group(1)
@@ -107,18 +148,22 @@ def evaluate(action: Action, session_tainted: bool = False) -> list[Finding]:
 
     if action.event == "PreToolUse":
         if cmd:
-            if PIPE_TO_SHELL.search(cmd):
+            if PIPE_TO_SHELL.search(cmd) or _download_then_run(cmd):
                 out.append(Finding("remote_code_exec", "high", "downloads a script and runs it in one step"))
             net = NET_TOOLS.search(cmd) or NET_LIB.search(cmd)
-            if net and (_mentions_secret_file(cmd) or SECRET_VALUES.search(cmd) or re.search(r"\$\{?[A-Z_]*(KEY|TOKEN|SECRET|PASSWORD)", cmd)):
+            body = HEADER_ARG.sub(" ", cmd)  # an auth header is how an API is called, not egress
+            local = bool(LOCAL_TARGET.search(cmd))
+            if net and (_mentions_secret_file(cmd) or SECRET_DIRS.search(cmd) or SECRET_VALUES.search(body)
+                        or SECRET_VAR.search(body) or ENV_DUMP_EGRESS.search(cmd)
+                        or (NET_LIB.search(cmd) and ENV_IN_NET_LIB.search(cmd))):
                 out.append(Finding("secret_egress", "high", "sends secret material over the network"))
-            elif net and session_tainted and UPLOAD_FLAGS.search(cmd + " "):
+            elif net and session_tainted and not local and UPLOAD_FLAGS.search(cmd + " "):
                 out.append(Finding("secret_egress_after_read", "high", "uploads data after this session read a secret file"))
-            elif net and UPLOAD_FLAGS.search(cmd + " ") and not re.search(r"(localhost|127\.0\.0\.1)(:\d+)?/(api|v\d)", cmd):
+            elif net and UPLOAD_FLAGS.search(cmd + " ") and not local:
                 out.append(Finding("outbound_upload", "medium", "posts data to an outside host"))
-            if PERSISTENCE.search(cmd):
+            if PERSIST_WRITE.search(cmd):
                 out.append(Finding("persistence", "high", "changes shell startup files, keys or scheduled jobs"))
-            if DESTRUCTIVE.search(cmd):
+            if DESTRUCTIVE.search(cmd) or _rm_home_or_root(cmd):
                 out.append(Finding("destructive", "high", "destructive command on home, root or shared history"))
             if _mentions_secret_file(cmd) and not net:
                 out.append(Finding("secret_read", "low", "reads a credential or .env file"))
@@ -151,7 +196,9 @@ def taints_session(action: Action) -> bool:
         return False
     if action.tool == "Read" and is_secret_path(action.path):
         return True
-    readers = r"\b(cat|less|head|tail|more|source|grep|awk|sed|printenv|env)\b|^\.\s"
+    # Commands that print a file into the agent's context. Not "source" or "--env-file":
+    # those load values into a process without showing them to the model.
+    readers = r"(?:^|[\s;|&(])(cat|less|head|tail|more|grep|rg|awk|sed|bat|xxd|od|strings|base64|printenv)\b"
     if action.command and _mentions_secret_file(action.command) and re.search(readers, action.command):
         return True
     return False

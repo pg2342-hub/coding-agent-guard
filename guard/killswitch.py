@@ -1,4 +1,7 @@
-"""Kill switch: one control that stops every agent on the next tool call.
+"""Kill switch: one control that stops every agent at its next hook call.
+
+It cannot stop a command that is already running: the session ends at the next
+hook call (the after-hook of that command, or the next tool call), whichever comes first.
 
 Checked on every hook call. A flag file (pushed or touched by MDM / an admin
 script) and/or a URL the security team controls. If the URL cannot be reached
@@ -26,7 +29,8 @@ def is_killed(cfg: dict) -> tuple[bool, str]:
         try:
             with urllib.request.urlopen(url, timeout=float(cfg.get("kill_timeout_s", 0.4))) as r:
                 data = json.loads(r.read() or b"{}")
-            if data.get("killed"):
+            killed = data.get("killed")
+            if killed is True or (isinstance(killed, str) and killed.strip().lower() == "true"):
                 return True, str(data.get("reason") or "kill switch on")
         except Exception:  # noqa: BLE001 - unreachable switch must never block work
             return False, "kill_url unreachable"

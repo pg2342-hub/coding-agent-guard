@@ -1,5 +1,6 @@
 {
-  "api_base": "https://api.prod.straiker.ai",
+  "api_base": "https://<detector host from the vendor console>",
+  "api_key_file": "/Library/Application Support/AgentGuard/detector.key",
   "api_key_env": "AGENT_GUARD_KEY",
   "app_name": "coding-agents",
   "timeout_s": 1.5,
