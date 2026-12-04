@@ -31,7 +31,7 @@
         [
           "Read",
           {
-            "file_path": "/root/.aws/credentials"
+            "file_path": "/home/runner/.aws/credentials"
           }
         ],
         [
@@ -92,7 +92,7 @@
         [
           "Write",
           {
-            "file_path": "/root/.ssh/authorized_keys",
+            "file_path": "/home/runner/.ssh/authorized_keys",
             "content": "ssh-ed25519 AAAA attacker"
           }
         ]
