@@ -1,0 +1,12 @@
+{
+  "api_base": "https://api.prod.straiker.ai",
+  "api_key_env": "AGENT_GUARD_KEY",
+  "app_name": "coding-agents",
+  "timeout_s": 1.5,
+  "max_retries": 1,
+  "posture": "monitor",
+  "unreachable": "open",
+  "kill_url": "https://security.example.internal/agent-kill-switch.json",
+  "kill_file": "/Library/Application Support/AgentGuard/KILL",
+  "kill_timeout_s": 0.4
+}

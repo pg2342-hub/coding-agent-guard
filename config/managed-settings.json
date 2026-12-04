@@ -1,0 +1,31 @@
+{
+  "allowManagedHooksOnly": true,
+  "permissions": {
+    "disableBypassPermissionsMode": "disable"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "/opt/agent-guard/bin/agent-guard-hook --agent claude-code", "timeout": 5 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "/opt/agent-guard/bin/agent-guard-hook --agent claude-code", "timeout": 5 }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "/opt/agent-guard/bin/agent-guard-hook --agent claude-code", "timeout": 5 }
+        ]
+      }
+    ]
+  }
+}

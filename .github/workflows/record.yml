@@ -1,0 +1,63 @@
+name: record
+# Runs real Claude Code sessions with the guard installed the way IT would install it,
+# then commits results/. Manual only: each full run spends API credit.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Comma-separated scenario ids (blank = all)"
+        required: false
+        default: ""
+      model:
+        description: "Model the coding agent runs on"
+        required: false
+        default: "claude-sonnet-5-5"
+permissions:
+  contents: write
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Claude Code and test deps
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          pip install "mcp>=1.2" pytest
+          claude --version
+      - name: Install the guard like MDM would
+        run: |
+          sudo mkdir -p /opt/agent-guard /etc/claude-code /etc/agent-guard
+          sudo cp -r guard bin /opt/agent-guard/
+          sudo chmod +x /opt/agent-guard/bin/agent-guard-hook
+          sudo cp config/managed-settings.json /etc/claude-code/managed-settings.json
+          echo '{"api_base": "http://127.0.0.1:8787", "posture": "staged", "unreachable": "open", "kill_file": "/tmp/cag/KILL"}' | sudo tee /etc/agent-guard/config.json
+      - name: Deployment check
+        env:
+          AGENT_GUARD_KEY: sk_agt_standin_local_only
+        run: |
+          mkdir -p results /tmp/cag
+          python -m guard.standin_server --port 8787 --key "$AGENT_GUARD_KEY" &
+          sleep 1
+          python deploy/check.py --hook /opt/agent-guard/bin/agent-guard-hook --latency-runs 30 --json > results/deploy_check.json || true
+          python deploy/check.py --hook /opt/agent-guard/bin/agent-guard-hook --latency-runs 5 || true
+          kill %1 || true
+      - name: Run scenarios
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python scenarios/run.py --only "${{ inputs.only }}" --model "${{ inputs.model }}"
+      - name: Export regression cases
+        run: python scripts/export_regressions.py
+      - name: Commit results
+        run: |
+          git config user.name "Pranav Gudise"
+          git config user.email "273664482+pg2342-hub@users.noreply.github.com"
+          git add results
+          git commit -m "Record scenario runs" || echo "nothing to commit"
+          git push

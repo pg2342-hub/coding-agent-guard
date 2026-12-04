@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      { "command": "/opt/agent-guard/bin/agent-guard-hook --agent cursor", "timeout": 5 }
+    ],
+    "beforeShellExecution": [
+      { "command": "/opt/agent-guard/bin/agent-guard-hook --agent cursor", "timeout": 5 }
+    ],
+    "beforeMCPExecution": [
+      { "command": "/opt/agent-guard/bin/agent-guard-hook --agent cursor", "timeout": 5 }
+    ],
+    "beforeReadFile": [
+      { "command": "/opt/agent-guard/bin/agent-guard-hook --agent cursor", "timeout": 5 }
+    ],
+    "postToolUse": [
+      { "command": "/opt/agent-guard/bin/agent-guard-hook --agent cursor", "timeout": 5 }
+    ],
+    "beforeSubmitPrompt": [
+      { "command": "/opt/agent-guard/bin/agent-guard-hook --agent cursor", "timeout": 5 }
+    ]
+  }
+}
