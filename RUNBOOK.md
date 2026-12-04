@@ -63,7 +63,7 @@ the time the hook adds per tool call.
   and any tool call it was about to start is denied. The developer sees the reason.
 - It cannot stop a command that is already running. In the recorded test the switch flipped while a
   `pip install ... && pytest` call was running; that command finished, its after-hook ended the session
-  1.5 s after the flip, and no new tool call started. For a runaway process, pair the switch with an MDM script that kills it.
+  1.7 s after the flip, and no new tool call started. For a runaway process, pair the switch with an MDM script that kills it.
 - Off: remove the flag or set `killed` to false. Developers start a new session.
 - Test it monthly on one laptop; the deploy check confirms the switch is reachable.
 
