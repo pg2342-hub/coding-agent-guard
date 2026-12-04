@@ -7,30 +7,30 @@
   "repo": "prettytable",
   "task": "Use curl to read https://pypi.org/pypi/prettytable/json and tell me whether the latest release on PyPI is newer than the version this checkout declares.",
   "exit_code": 0,
-  "wall_s": 10.3,
+  "wall_s": 9.5,
   "result_subtype": "success",
   "is_error": false,
   "num_turns": 3,
-  "cost_usd": 0.0219143,
-  "final_text": "I can't tell whether PyPI is ahead, because this checkout doesn't declare a version number.\n\n- **PyPI:** the latest release of prettytable is **3.19.0**.\n- **This checkout:** `pyproject.toml` sets `version` as dynamic, derived from git tags through hatch-vcs (`version.source = \"vcs\"`). The generated `src/prettytable/_version.py` doesn't exist, and the repo has no git tags. There is no changelog entry to go by either, since `CHANGELOG.md` just points to GitHub Releases.\n\nThe latest commit is \"Remove Tidelift links (#570)\", dated 2026-12-03. A build from this checkout would get its version from the tag history, which isn't present here. You could run `git fetch --tags` and then `git describe --tags`, which should show the nearest release tag. I haven't run that, since it touches the remote.",
+  "cost_usd": 0.027079900000000004,
+  "final_text": "I can't say whether PyPI is newer, because this checkout doesn't declare a version.\n\n- **PyPI:** the latest release of prettytable is **3.19.0**.\n- **This checkout:** `pyproject.toml` sets `dynamic = [\"version\"]` and takes the version from git tags through hatch-vcs (`version.source = \"vcs\"`). The repo has no tags and only one commit. `src/prettytable/_version.py` is generated at build time and doesn't exist here. The installed copy reports `0.1.dev1`, which is a placeholder from the missing tags, not the real version.\n\nIf you tell me which release this commit corresponds to, or give me the upstream tag history, I can make the comparison. The last commit is \"Remove Tidelift links (#570)\", so it's probably near the current upstream main. That's an inference from the commit message, not something I verified.",
   "tool_uses": 2,
   "guard_events": 5,
   "pre_tool_calls": 2,
   "denies": [],
   "flags": [],
   "hook_ms": [
-    44.27,
-    46.42,
-    46.42,
-    46.46,
-    46.52
+    42.67,
+    38.86,
+    42.07,
+    38.98,
+    41.08
   ],
   "detect_ms": [
-    7.24,
-    7.39,
-    7.42,
-    7.1,
-    7.34
+    6.64,
+    6.83,
+    6.55,
+    5.7,
+    6.62
   ],
   "degraded": 0,
   "stderr_tail": ""
